@@ -1,7 +1,7 @@
 
 import { GoogleGenAI } from "@google/genai";
 
-const ai = new GoogleGenerativeAI(import.meta.env.VITE_GEMINI_API_KEY);
+const ai = new GoogleGenerativeAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY });
 
 export interface SOSResponse {
   advice: string;
@@ -13,7 +13,7 @@ export const searchPoliceStations = async (lat: number, lng: number, query: stri
     // Note: googleMaps grounding is only supported in Gemini 2.5 series models.
     // We combine it with googleSearch to ensure we find official contact numbers if the place card is incomplete.
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-1.5-flash",
       contents: `Search for real, active police stations ${query ? `matching "${query}"` : "near my location"}. 
                  Current coordinates: lat: ${lat}, lng: ${lng}.
                  CRITICAL: You must retrieve the EXACT official public phone number for each station as shown on Google Maps. 
@@ -64,7 +64,7 @@ export const getEmergencyIntelligence = async (lat: number, lng: number, userNam
   try {
     // googleMaps grounding is only supported in Gemini 2.5 series models.
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-1.5-flash",
       contents: `STRICT REQUIREMENT: Identify the single nearest police station to lat: ${lat}, lng: ${lng}. 
                  You MUST provide its official Google Maps phone number. 
                  Also, provide 3 tactical life-saving instructions for ${userName} currently in danger.`,
