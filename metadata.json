@@ -1,0 +1,9 @@
+
+{
+  "name": "Copy of GuardianLink",
+  "description": "A high-reliability emergency alert system integrating wearable triggers and mobile SOS dispatch with live location tracking and AI-powered safety guidance.",
+  "requestFramePermissions": [
+    "geolocation",
+    "notifications"
+  ]
+}
