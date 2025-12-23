@@ -2,8 +2,10 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Header from './components/Header';
 import ProfileSettings from './components/ProfileSettings';
 import Directory from './components/Directory';
+import OtpLogin from './components/OtpLogin';
 import { AppState, UserProfile, EmergencyContact, LocationData, PoliceStation } from './types';
 import { getEmergencyIntelligence } from './services/geminiService';
+import { useAuth } from './components/AuthProvider';
 
 const DEFAULT_PROFILE: UserProfile = {
   name: '',
@@ -34,6 +36,17 @@ const App: React.FC = () => {
   
   const [log, setLog] = useState<string[]>([]);
   const [hasInitialized, setHasInitialized] = useState(false);
+  const [smsStatuses, setSmsStatuses] = useState<Array<{name: string; phone: string; status: 'pending'|'sent'|'failed'; detail?: string}>>([]);
+  const [showOtpLogin, setShowOtpLogin] = useState(false);
+  const auth = useAuth();
+
+  useEffect(() => {
+    if (auth.user) {
+      setAppState(AppState.HOME);
+    }
+  }, [auth.user]);
+
+  const apiBase = import.meta.env.DEV ? 'http://localhost:4000' : '';
 
   // Background Persistence Refs
   const wakeLock = useRef<any>(null);
@@ -82,6 +95,35 @@ const App: React.FC = () => {
             setNearestStation(intel.grounding[0] as PoliceStation);
           }
         });
+
+      // Send SMS alerts to emergency contacts with live location
+      // initialize SMS statuses
+      const initialStatuses = contacts.map(c => ({ name: c.name, phone: c.phone, status: 'pending' as const }));
+      setSmsStatuses(initialStatuses);
+
+      contacts.forEach(async (contact) => {
+        try {
+          const lat = location.latitude;
+          const lng = location.longitude;
+          const mapUrl = `https://maps.google.com/?q=${lat},${lng}`;
+          const text = `EMERGENCY! ${profile.name || 'Someone'} needs help. Live location: ${mapUrl}`;
+
+          // Fire-and-forget; server will use Twilio or log in dev
+          const resp = await fetch(`${apiBase}/api/send-sms`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ phone: contact.phone, message: text }),
+            credentials: 'include'
+          });
+          const d = await resp.json();
+
+          setSmsStatuses(prev => prev.map(s => s.phone === contact.phone ? { ...s, status: d.ok ? 'sent' : 'failed', detail: d.debugMessage || d.error } : s));
+          setLog(prev => [...prev, `[SMS ${d.ok ? 'SENT' : 'FAILED'}] To ${contact.name}: ${contact.phone}`]);
+        } catch (err) {
+          setSmsStatuses(prev => prev.map(s => s.phone === contact.phone ? { ...s, status: 'failed', detail: String(err) } : s));
+          setLog(prev => [...prev, `[SMS ERROR] To ${contact.name}: ${String(err)}`]);
+        }
+      });
     }
   }, [contacts, location, profile]);
 
@@ -290,8 +332,20 @@ const App: React.FC = () => {
       />
 
       <main className="relative min-h-[calc(100vh-64px)] overflow-x-hidden">
-        {appState === AppState.ONBOARDING && (
-          <ProfileSettings profile={profile} contacts={contacts} onUpdateProfile={(p) => {setProfile(p); setAppState(AppState.HOME);}} onUpdateContacts={setContacts} onBack={() => {}} isRegistration={true} />
+        {appState === AppState.ONBOARDING && !auth.user && (
+          <div className="max-w-lg mx-auto pt-24 px-4">
+            <div className="flex justify-end mb-4">
+              <button onClick={() => setShowOtpLogin(s => !s)} className="text-sm text-blue-400 font-bold uppercase tracking-widest">
+                {showOtpLogin ? 'Use Registration' : 'Sign in with SMS'}
+              </button>
+            </div>
+
+            {showOtpLogin ? (
+              <OtpLogin onSuccess={() => setAppState(AppState.HOME)} />
+            ) : (
+              <ProfileSettings profile={profile} contacts={contacts} onUpdateProfile={(p) => {setProfile(p); setAppState(AppState.HOME);}} onUpdateContacts={setContacts} onBack={() => {}} isRegistration={true} />
+            )}
+          </div>
         )}
 
         {appState === AppState.SETTINGS && (
@@ -389,6 +443,28 @@ const App: React.FC = () => {
                <p className="text-white font-bold text-sm leading-relaxed mb-6 bg-black/10 p-4 rounded-2xl border border-white/10">{dispatchStatus}</p>
                <button onClick={deactivateSOS} className="w-full bg-white text-red-600 font-black py-4 rounded-2xl text-xs uppercase tracking-[0.2em]">Mark As Safe</button>
             </div>
+
+            {/* SMS send statuses */}
+            {smsStatuses.length > 0 && (
+              <div className="bg-slate-900 border border-slate-800 rounded-[2.5rem] p-4 shadow-xl space-y-3">
+                <h4 className="text-sm font-black text-slate-300 uppercase tracking-widest">Alert delivery status</h4>
+                <div className="space-y-2">
+                  {smsStatuses.map(s => (
+                    <div key={s.phone} className="flex items-center justify-between p-2 bg-slate-950/40 rounded-lg border border-slate-800">
+                      <div className="flex flex-col">
+                        <span className="font-bold text-slate-100 text-sm">{s.name || s.phone}</span>
+                        <span className="text-[10px] text-slate-500">{s.phone}</span>
+                      </div>
+                      <div className="text-right">
+                        {s.status === 'pending' && <span className="text-yellow-400 font-black uppercase text-xs">Sending…</span>}
+                        {s.status === 'sent' && <span className="text-green-400 font-black uppercase text-xs">Sent</span>}
+                        {s.status === 'failed' && <span className="text-red-400 font-black uppercase text-xs">Failed</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {nearestStation && (
               <div className="bg-slate-900 border border-slate-800 rounded-[2.5rem] p-6 shadow-xl space-y-4 animate-in fade-in">
