@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { UserProfile, EmergencyContact } from '../types';
+import { useAuth } from './AuthProvider';
 
 interface ProfileSettingsProps {
   profile: UserProfile;
@@ -54,7 +55,7 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   }, [profile, contacts]);
 
   const validateAll = () => {
-    if (!localProfile.name || !localProfile.age || !localProfile.gender || !localProfile.phoneNumber) {
+    if (!localProfile.name || !localProfile.age || !localProfile.gender) {
       setError("Please complete all required personal details.");
       return false;
     }
@@ -68,7 +69,7 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
   const handleNextStep = () => {
     if (step === 1) {
-      if (!localProfile.name || !localProfile.age || !localProfile.gender || !localProfile.phoneNumber) {
+      if (!localProfile.name || !localProfile.age || !localProfile.gender) {
         setError("Complete all personal details to proceed.");
         return;
       }
@@ -82,6 +83,8 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({
     setStep(step + 1);
   };
 
+  const auth = useAuth();
+
   const handleOtpChange = (index: number, value: string) => {
     if (value.length > 1) return;
     const newOtp = [...otp];
@@ -89,6 +92,53 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({
     setOtp(newOtp);
     if (value && index < 5) {
       document.getElementById(`otp-${index + 1}`)?.focus();
+    }
+  };
+
+  const sendOtp = async () => {
+    if (!localProfile.phoneNumber) {
+      setError('Enter mobile number to receive OTP');
+      return;
+    }
+    setError(null);
+    try {
+      const phone = `${localProfile.phonePrefix || ''}${localProfile.phoneNumber}`;
+      const res = await fetch('/api/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone })
+      });
+      const js = await res.json();
+      if (!js.ok) throw new Error(js.error || 'Failed to send OTP');
+      setStep(4);
+    } catch (err: any) {
+      setError(err.message || 'Failed to send OTP');
+    }
+  };
+
+  const verifyOtp = async () => {
+    const code = otp.join('');
+    if (code.length !== 6) { setError('Enter full 6-digit code'); return; }
+    try {
+      const phone = `${localProfile.phonePrefix || ''}${localProfile.phoneNumber}`;
+      const res = await fetch('/api/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, code })
+      });
+      const js = await res.json();
+      if (!js.ok) throw new Error(js.error || 'Verification failed');
+      // success -> finalize and refresh auth
+      try {
+        await auth.refresh();
+      } catch (e) {
+        // ignore
+      }
+      onUpdateProfile(localProfile);
+      onUpdateContacts(localContacts);
+      onBack();
+    } catch (err: any) {
+      setError(err.message || 'OTP verification failed');
     }
   };
 
@@ -144,25 +194,7 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({
           </select>
         </div>
       </div>
-      <div>
-        <label className={labelClass}>Mobile Number</label>
-        <div className="flex gap-2">
-          <select 
-            className="w-24 bg-slate-900 border border-slate-800 rounded-xl p-3 focus:border-blue-500 outline-none text-slate-300 text-xs"
-            value={localProfile.phonePrefix || '+91'}
-            onChange={(e) => setLocalProfile({...localProfile, phonePrefix: e.target.value})}
-          >
-            {COUNTRY_CODES.map(c => <option key={c.code} value={c.code}>{c.country} {c.code}</option>)}
-          </select>
-          <input 
-            type="tel" 
-            placeholder="Mobile number"
-            className="flex-1 bg-slate-900 border border-slate-800 rounded-xl p-3 focus:border-blue-500 outline-none text-slate-200"
-            value={localProfile.phoneNumber}
-            onChange={(e) => setLocalProfile({...localProfile, phoneNumber: e.target.value})}
-          />
-        </div>
-      </div>
+      {/* Phone removed from personal details during initial setup — captured in its own step */}
       <div>
         <label className={labelClass}>Home City/District</label>
         <input 
@@ -276,24 +308,26 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({
         {isRegistration ? (
           <>
             <div className="flex justify-between items-center mb-6">
-              {[1, 2, 3].map((s) => (
-                <div key={s} className="flex items-center flex-1 last:flex-none">
-                  <div className={`w-8 h-8 rounded-full flex items-center justify-center font-black text-[10px] transition-all ${step >= s ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/40' : 'bg-slate-800 text-slate-500'}`}>
-                    {step > s ? <i className="fa-solid fa-check"></i> : s}
+              {[1, 2, 3, 4].map((s) => (
+                  <div key={s} className="flex items-center flex-1 last:flex-none">
+                    <div className={`w-8 h-8 rounded-full flex items-center justify-center font-black text-[10px] transition-all ${step >= s ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/40' : 'bg-slate-800 text-slate-500'}`}>
+                      {step > s ? <i className="fa-solid fa-check"></i> : s}
+                    </div>
+                    {s < 4 && <div className={`h-1 flex-1 mx-2 rounded-full transition-colors ${step > s ? 'bg-blue-600' : 'bg-slate-800'}`}></div>}
                   </div>
-                  {s < 3 && <div className={`h-1 flex-1 mx-2 rounded-full transition-colors ${step > s ? 'bg-blue-600' : 'bg-slate-800'}`}></div>}
-                </div>
-              ))}
+                ))}
             </div>
             <h2 className="text-3xl font-black text-white tracking-tighter uppercase">
               {step === 1 && "Personal Information"}
               {step === 2 && "Emergency Contacts"}
-              {step === 3 && "Verify Device"}
+              {step === 3 && "Mobile Verification"}
+              {step === 4 && "Enter Security Code"}
             </h2>
             <p className="text-slate-500 text-xs font-bold uppercase tracking-widest mt-1">
               {step === 1 && "Setup your secure rescue profile"}
               {step === 2 && "Add trusted responders"}
-              {step === 3 && `Enter security code sent to your phone`}
+              {step === 3 && "Provide your mobile number to receive OTP"}
+              {step === 4 && `Enter security code sent to your phone`}
             </p>
           </>
         ) : (
@@ -339,6 +373,32 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             )}
             {step === 2 && EmergencySection}
             {step === 3 && (
+              <div className="space-y-6">
+                <div>
+                  <label className={labelClass}>Mobile Number for Login</label>
+                  <div className="flex gap-2">
+                    <select 
+                      className="w-24 bg-slate-900 border border-slate-800 rounded-xl p-3 focus:border-blue-500 outline-none text-slate-300 text-xs"
+                      value={localProfile.phonePrefix || '+91'}
+                      onChange={(e) => setLocalProfile({...localProfile, phonePrefix: e.target.value})}
+                    >
+                      {COUNTRY_CODES.map(c => <option key={c.code} value={c.code}>{c.country} {c.code}</option>)}
+                    </select>
+                    <input 
+                      type="tel" 
+                      placeholder="Mobile number"
+                      className="flex-1 bg-slate-900 border border-slate-800 rounded-xl p-3 focus:border-blue-500 outline-none text-slate-200"
+                      value={localProfile.phoneNumber}
+                      onChange={(e) => setLocalProfile({...localProfile, phoneNumber: e.target.value})}
+                    />
+                  </div>
+                </div>
+                <div className="pt-2">
+                  <button onClick={sendOtp} className="w-full py-4 bg-blue-600 hover:bg-blue-500 text-white font-black rounded-2xl shadow-xl uppercase text-xs tracking-widest">Send OTP</button>
+                </div>
+              </div>
+            )}
+            {step === 4 && (
               <div className="text-center py-10 space-y-10">
                 <div className="w-24 h-24 bg-blue-600/10 border border-blue-500/20 rounded-[2rem] flex items-center justify-center mx-auto mb-6 shadow-inner">
                   <i className="fa-solid fa-shield-halved text-5xl text-blue-600"></i>
@@ -358,7 +418,7 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 </div>
                 <div className="space-y-4">
                   <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest italic">Verification code sent via encrypted gateway</p>
-                  <button className="text-[10px] font-black text-blue-500 uppercase tracking-[0.2em] hover:text-blue-400 transition-colors">Resend Secure Code</button>
+                  <button onClick={verifyOtp} className="text-[10px] font-black text-blue-500 uppercase tracking-[0.2em] hover:text-blue-400 transition-colors">Verify & Complete</button>
                 </div>
               </div>
             )}
@@ -404,7 +464,11 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               )}
               <button 
                 disabled={isVerifying}
-                onClick={step === 3 ? handleSave : handleNextStep} 
+                onClick={() => {
+                  if (step <= 2) return handleNextStep();
+                  if (step === 3) return sendOtp();
+                  if (step === 4) return verifyOtp();
+                }} 
                 className="flex-[2] bg-blue-600 hover:bg-blue-500 text-white font-black py-5 rounded-2xl shadow-xl shadow-blue-900/40 relative overflow-hidden uppercase text-xs tracking-widest"
               >
                 {isVerifying ? (
@@ -412,7 +476,7 @@ const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                     <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
                     Finalizing...
                   </div>
-                ) : step === 3 ? "Complete Sync" : "Continue"}
+                ) : step <= 2 ? "Continue" : step === 3 ? "Send OTP" : "Verify & Complete"}
               </button>
             </div>
           ) : (
