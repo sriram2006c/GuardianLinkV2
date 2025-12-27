@@ -34,14 +34,14 @@ const Directory: React.FC<DirectoryProps> = ({ userLocation, isWearableConnected
     setLoading(true);
     try {
       const results = await searchPoliceStations(userLocation.latitude, userLocation.longitude, query);
-      
-      const formattedResults = results.map((s: any) => {
-        let distance;
-        if (s.lat && s.lng) {
+
+      const formattedResults = results.map((s) => {
+        let distance: number | undefined;
+        if (s.lat !== undefined && s.lng !== undefined) {
           distance = calculateDistance(userLocation.latitude, userLocation.longitude, s.lat, s.lng);
         }
-        return { ...s, distance };
-      }).sort((a: any, b: any) => (a.distance || 999) - (b.distance || 999));
+        return { ...s, distance } as PoliceStation & { distance?: number };
+      }).sort((a, b) => (a.distance || 999) - (b.distance || 999));
 
       setStations(formattedResults);
     } catch (err) {
@@ -284,7 +284,7 @@ const Directory: React.FC<DirectoryProps> = ({ userLocation, isWearableConnected
                       <i className="fa-solid fa-phone"></i> CALL
                     </a>
                   )}
-                  <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(selectedStation.name + " " + selectedStation.address)}`} target="_blank" className="flex-1 bg-slate-800 text-slate-300 py-3 rounded-xl text-[10px] font-black uppercase text-center flex items-center justify-center gap-2">
+                  <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(selectedStation.name + " " + selectedStation.address)}`} target="_blank" className="flex-1 bg-slate-800 text-slate-300 py-3 rounded-xl text-[10px] font-black uppercase text-center flex items-center justify-center gap-2" rel="noreferrer">
                     <i className="fa-solid fa-location-arrow"></i> GO
                   </a>
                 </div>

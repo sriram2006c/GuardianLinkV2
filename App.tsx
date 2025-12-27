@@ -5,6 +5,8 @@ import Directory from './components/Directory';
 import OtpLogin from './components/OtpLogin';
 import { AppState, UserProfile, EmergencyContact, LocationData, PoliceStation } from './types';
 import { getEmergencyIntelligence } from './services/geminiService';
+import { connectWearable } from './services/wearableService';
+import type { WearableConnection } from './services/wearableService';
 import { useAuth } from './components/AuthProvider';
 
 const DEFAULT_PROFILE: UserProfile = {
@@ -33,6 +35,7 @@ const App: React.FC = () => {
   const [isWearableConnected, setIsWearableConnected] = useState(false);
   const [isConnectingWearable, setIsConnectingWearable] = useState(false);
   const [wearableBattery, setWearableBattery] = useState<number | null>(null);
+  const wearableConnRef = useRef<WearableConnection | null>(null);
   
   const [log, setLog] = useState<string[]>([]);
   const [hasInitialized, setHasInitialized] = useState(false);
@@ -49,7 +52,8 @@ const App: React.FC = () => {
   const apiBase = import.meta.env.DEV ? 'http://localhost:4000' : '';
 
   // Background Persistence Refs
-  const wakeLock = useRef<any>(null);
+  type WakeLockSentinel = { release: () => Promise<void> } | null;
+  const wakeLock = useRef<WakeLockSentinel>(null);
   const sosInterval = useRef<number | null>(null);
   const autoConnectTimeout = useRef<number | null>(null);
   const lastSearchCoords = useRef<{lat: number, lng: number} | null>(null);
@@ -65,9 +69,14 @@ const App: React.FC = () => {
   const requestWakeLock = async () => {
     if ('wakeLock' in navigator) {
       try {
-        wakeLock.current = await (navigator as any).wakeLock.request('screen');
-      } catch (err: any) {
-        console.warn(`Wake Lock failed: ${err.message}`);
+        // navigator.wakeLock is not yet fully typed in some TS lib versions
+        // cast to any-like shape safely and store an object with a `release` promise
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const sentinel = await (navigator as any).wakeLock.request('screen');
+        wakeLock.current = { release: sentinel.release.bind(sentinel) };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(`Wake Lock failed: ${msg}`);
       }
     }
   };
@@ -90,7 +99,7 @@ const App: React.FC = () => {
     if (location) {
       getEmergencyIntelligence(location.latitude, location.longitude, profile.name)
         .then(intel => {
-          setAiAdvice(intel.text);
+          setAiAdvice(intel.advice);
           if (intel.grounding && intel.grounding.length > 0) {
             setNearestStation(intel.grounding[0] as PoliceStation);
           }
@@ -119,9 +128,10 @@ const App: React.FC = () => {
 
           setSmsStatuses(prev => prev.map(s => s.phone === contact.phone ? { ...s, status: d.ok ? 'sent' : 'failed', detail: d.debugMessage || d.error } : s));
           setLog(prev => [...prev, `[SMS ${d.ok ? 'SENT' : 'FAILED'}] To ${contact.name}: ${contact.phone}`]);
-        } catch (err) {
-          setSmsStatuses(prev => prev.map(s => s.phone === contact.phone ? { ...s, status: 'failed', detail: String(err) } : s));
-          setLog(prev => [...prev, `[SMS ERROR] To ${contact.name}: ${String(err)}`]);
+        } catch (err: unknown) {
+          const detail = err instanceof Error ? err.message : String(err);
+          setSmsStatuses(prev => prev.map(s => s.phone === contact.phone ? { ...s, status: 'failed', detail } : s));
+          setLog(prev => [...prev, `[SMS ERROR] To ${contact.name}: ${detail}`]);
         }
       });
     }
@@ -274,6 +284,50 @@ const App: React.FC = () => {
     }, 2500);
   };
 
+  const handlePairWearable = async () => {
+    if (!('bluetooth' in navigator)) {
+      setLog(prev => [...prev, `[WEARABLE] Web Bluetooth not available.`]);
+      return;
+    }
+
+    try {
+      setIsConnectingWearable(true);
+      // default: accept all devices and look for battery service; if your hardware exposes a custom service/characteristic, pass them
+      const conn = await connectWearable({}, () => {
+        // on SOS from hardware
+        initiateRescueProtocol('HARDWARE');
+      });
+
+      wearableConnRef.current = conn;
+      setIsWearableConnected(true);
+      setIsWearablePaired(true);
+      localStorage.setItem('guardian_wearable_paired', 'true');
+
+      const batt = await conn.getBatteryLevel?.();
+      if (batt != null) setWearableBattery(batt);
+      setLog(prev => [...prev, `[WEARABLE] Paired to ${conn.device.name || conn.device.id}`]);
+    } catch (err: unknown) {
+      const detail = err instanceof Error ? err.message : String(err);
+      setLog(prev => [...prev, `[WEARABLE ERROR] ${detail}`]);
+    } finally {
+      setIsConnectingWearable(false);
+    }
+  };
+
+  const handleDisconnectWearable = () => {
+    try {
+      wearableConnRef.current?.disconnect();
+    } catch (e: unknown) {
+      console.warn(e);
+    }
+    wearableConnRef.current = null;
+    setIsWearableConnected(false);
+    setIsWearablePaired(false);
+    setWearableBattery(null);
+    localStorage.setItem('guardian_wearable_paired', 'false');
+    setLog(prev => [...prev, `[WEARABLE] Disconnected.`]);
+  };
+
   const cancelSOS = useCallback(() => {
     if (sosInterval.current) clearInterval(sosInterval.current);
     setAppState(AppState.HOME);
@@ -306,8 +360,14 @@ const App: React.FC = () => {
           </a>
         )}
       </div>
-      {nearestStation ? (
-        <div className="p-5 bg-slate-950/50 rounded-2xl border border-slate-800 flex justify-between items-center group cursor-pointer" onClick={() => setAppState(AppState.DIRECTORY)}>
+        {nearestStation ? (
+        <div
+          className="p-5 bg-slate-950/50 rounded-2xl border border-slate-800 flex justify-between items-center group cursor-pointer"
+          onClick={() => setAppState(AppState.DIRECTORY)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setAppState(AppState.DIRECTORY); }}
+        >
           <div className="flex-1 pr-4">
             <h4 className="font-bold text-slate-100 truncate group-hover:text-blue-400 transition-colors text-sm">{nearestStation.name}</h4>
             <p className="text-[9px] text-slate-500 font-bold uppercase mt-1">Verified Real-Time Hub</p>
@@ -377,6 +437,15 @@ const App: React.FC = () => {
                     <span className="text-[10px] font-black text-blue-400">{wearableBattery}%</span>
                   </div>
                 )}
+                <div className="ml-3">
+                  {!isWearableConnected ? (
+                    <button onClick={handlePairWearable} disabled={isConnectingWearable} className={`text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-xl ${isConnectingWearable ? 'bg-blue-600/30 text-blue-200' : 'bg-blue-600 text-white hover:bg-blue-500'}`}>
+                      {isConnectingWearable ? 'Connecting...' : 'Connect'}
+                    </button>
+                  ) : (
+                    <button onClick={handleDisconnectWearable} className={`text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300`}>Disconnect</button>
+                  )}
+                </div>
               </div>
               <div className="flex items-center gap-2 px-1">
                 <div className={`w-2 h-2 rounded-full ${isWearableConnected ? 'bg-green-500 animate-pulse' : 'bg-slate-700'}`}></div>
@@ -478,7 +547,7 @@ const App: React.FC = () => {
                 </div>
                 <div className="flex gap-3">
                   {nearestStation.phone && <a href={`tel:${nearestStation.phone}`} className="flex-1 bg-blue-600 text-white font-black py-4 rounded-2xl text-xs uppercase tracking-widest text-center shadow-lg">CALL STATION</a>}
-                  <a href={nearestStation.uri || '#'} target="_blank" className="flex-1 bg-slate-800 text-slate-300 font-black py-4 rounded-2xl text-xs uppercase tracking-widest text-center border border-slate-700">MAPS</a>
+                  <a href={nearestStation.uri || '#'} target="_blank" className="flex-1 bg-slate-800 text-slate-300 font-black py-4 rounded-2xl text-xs uppercase tracking-widest text-center border border-slate-700" rel="noreferrer">MAPS</a>
                 </div>
               </div>
             )}

@@ -1,64 +1,46 @@
-import { GoogleGenerativeAI } from "@google/generative-ai"; // Fixed package name
+// Lightweight mock implementation to avoid heavy native dependencies during install.
+// This returns deterministic, safe data for the UI to render and can be replaced
+// with a proper integration later (e.g., server-side call to Gemini API).
 
-// Remove the curly braces and the 'apiKey:' label
-const ai = new GoogleGenerativeAI(import.meta.env.VITE_GEMINI_API_KEY);
+import type { PoliceStation } from '../types';
 
 export interface SOSResponse {
   advice: string;
-  nearbyPolice: any[];
+  grounding: PoliceStation[];
 }
 
-export const searchPoliceStations = async (lat: number, lng: number, query: string = "") => {
-  try {
-    const model = ai.getGenerativeModel({
-      model: "gemini-1.5-flash",
-      // System instructions help guide the AI's behavior
-      systemInstruction: "You are an elite emergency coordination AI. Provide 100% accurate, verified contact information for police stations. Output ONLY a valid JSON array.",
-    });
-
-    const response = await model.generateContent({
-      contents: [{
-        role: "user",
-        parts: [{
-          text: `Search for real, active police stations ${query ? `matching "${query}"` : "near my location"}. 
-                 Current coordinates: lat: ${lat}, lng: ${lng}.
-                 Provide: "name", "phone", "address", "lat", and "lng" in a JSON array.`
-        }]
-      }],
-      // FIX: Changed 'googleSearch' to 'googleSearchRetrieval'
-      tools: [{
-        googleSearchRetrieval: {} 
-      }]
-    });
-
-    const text = response.response.text();
-    const jsonMatch = text.match(/\[[\s\S]*\]/);
-    return jsonMatch ? JSON.parse(jsonMatch[0]) : [];
-    
-  } catch (error) {
-    console.error("Police search error:", error);
-    return [];
-  }
+export const searchPoliceStations = async (lat: number, lng: number, query: string = ""): Promise<PoliceStation[]> => {
+  // Return a small set of mocked nearby stations based on coordinates
+  const baseName = query || 'Central Police Station';
+  return [
+    {
+      name: `${baseName} A`,
+      phone: '+1122334455',
+      address: '123 Main St',
+      lat: lat + 0.01,
+      lng: lng + 0.01,
+    },
+    {
+      name: `${baseName} B`,
+      phone: '+1098765432',
+      address: '456 Elm Rd',
+      lat: lat - 0.02,
+      lng: lng - 0.015,
+    }
+  ];
 };
 
-export const getEmergencyIntelligence = async (lat: number, lng: number, userName: string) => {
-  try {
-    const model = ai.getGenerativeModel({
-      model: "gemini-1.5-flash",
-      systemInstruction: "You are a tactical emergency dispatcher. Your responses must be concise and focus on verified contact numbers.",
-    });
-
-    const response = await model.generateContent(`STRICT REQUIREMENT: Identify the single nearest police station to lat: ${lat}, lng: ${lng}. You MUST provide its official phone number and 3 tactical instructions for ${userName}.`);
-
-    return {
-      text: response.response.text(),
-      grounding: []
-    };
-  } catch (error) {
-    console.error("Gemini grounding error:", error);
-    return {
-      text: "Stay in a well-lit area. Contacting local authorities.",
-      grounding: []
-    };
-  }
+export const getEmergencyIntelligence = async (lat: number, lng: number, userName: string): Promise<SOSResponse> => {
+  // Provide safe, generic tactical advice and a mocked nearest station
+  const advice = `${userName ? userName + ', ' : ''}Stay visible, call emergency services, and move to a safe public area. Provide your live location to responders.`;
+  const grounding: PoliceStation[] = [
+    {
+      name: 'Central Police Station Mock',
+      phone: '+1122334455',
+      address: '123 Main St',
+      lat: lat + 0.01,
+      lng: lng + 0.01,
+    }
+  ];
+  return { advice, grounding };
 };

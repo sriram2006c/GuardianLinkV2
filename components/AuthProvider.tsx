@@ -14,7 +14,7 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User>(null);
 
-  const apiBase = typeof window !== 'undefined' && (import.meta.env.DEV ? 'http://localhost:4000' : '');
+  const apiBase = typeof window !== 'undefined' ? (import.meta.env.DEV ? 'http://localhost:4000' : '') : '';
 
   const refresh = async () => {
     try {

@@ -10,8 +10,11 @@ interface HeaderProps {
 const Header: React.FC<HeaderProps> = ({ onSettingsClick, onHomeClick, isSOSActive }) => {
   return (
     <header className="fixed top-0 left-0 right-0 h-16 bg-slate-900 border-b border-slate-800 flex items-center justify-between px-6 z-40">
-      <div 
+      <div
         onClick={onHomeClick}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onHomeClick(); }}
+        role="button"
+        tabIndex={0}
         className="flex items-center gap-2 cursor-pointer"
       >
         <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isSOSActive ? 'bg-red-600' : 'bg-blue-600'}`}>
