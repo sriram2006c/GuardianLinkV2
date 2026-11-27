@@ -1,20 +1,26 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# GuardianLink V2 — Wearable Silent Emergency Alert Companion
 
-# Run and deploy your AI Studio app
+Web companion application for the **Wearable Silent Emergency Alert Band** (an ECE Embedded + IoT personal safety project built around an **ESP32-C3-MINI-1 + ICM-42605 motion sensor** hardware architecture).
 
-This contains everything you need to run your app locally.
+**Live Deployment:** [guardian-link-v2.vercel.app](https://guardian-link-v2.vercel.app)
 
-View your app in AI Studio: https://ai.studio/apps/drive/1WTGXEtTKDqaWAd2VdxeCoYGFcG3QMbd_
+---
+
+## Features
+- **Hands-Free Wearable Integration:** Pairs with the wearable SOS band state (`paired`, `connected`, `battery telemetry`) for silent emergency triggering.
+- **7-Second SOS Cancellation Countdown:** Prevents false alarms before dispatching alerts.
+- **Live Geolocation & Nearest Police Directory:** Captures GPS coordinates and looks up nearby emergency stations.
+- **AI Emergency Guidance:** Integrates `@google/genai` (`geminiService`) to provide contextual safety instructions during active alerts.
+- **Emergency Contact Management:** Configure guardian contacts (`+91` / custom prefix) and local emergency numbers (`112`).
+
+## Tech Stack
+- **Frontend:** React 19, TypeScript, Vite
+- **AI Intelligence:** Google Gemini (`@google/genai`)
+- **Hardware Target:** ESP32-C3-MINI-1, ICM-42605 IMU, TP4056 Li-Po Power Management
 
 ## Run Locally
-
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+```bash
+npm install
+# Add GEMINI_API_KEY in .env.local
+npm run dev
+```
