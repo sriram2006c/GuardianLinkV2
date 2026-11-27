@@ -24,3 +24,8 @@ npm install
 # Add GEMINI_API_KEY in .env.local
 npm run dev
 ```
+
+---
+
+## Development Note
+Wearable SOS hardware architecture (`ESP32-C3-MINI-1` + `ICM-42605`) and safety requirements designed by **Sriram C.**; the React/TypeScript companion web app was built using **AI-assisted prototyping** (Google AI Studio).
